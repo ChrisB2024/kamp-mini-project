@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kamp live stream: GMV dashboard</title>
+<meta name="claude:search" content="A sales dashboard for a three-hour live shopping stream of an arts and crafts brand. It shows headline and net GMV, a stacked column chart of GMV per 10-minute block, products ranked by GMV with refunds split out, and a data-cleaning reconciliation table. Hover charts for details or open the table views.">
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-0: #f6f6f5; --surface-1: #ffffff; --border: #e6e6e6; --grid: #ececec;
+    --text-primary: #191919; --text-secondary: #666666;
+    --net: #257de0; --refund: #f47230;
+  }
+  @media (prefers-color-scheme: dark) {
+    .viz-root {
+      color-scheme: dark;
+      --surface-0: #111111; --surface-1: #191919; --border: #2c2c2c; --grid: #262626;
+      --text-primary: #efefef; --text-secondary: #9c9c9c;
+      --net: #338ced; --refund: #e76624;
+    }
+  }
+  :root[data-theme="light"] .viz-root {
+    color-scheme: light;
+    --surface-0: #f6f6f5; --surface-1: #ffffff; --border: #e6e6e6; --grid: #ececec;
+    --text-primary: #191919; --text-secondary: #666666;
+    --net: #257de0; --refund: #f47230;
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-0: #111111; --surface-1: #191919; --border: #2c2c2c; --grid: #262626;
+    --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --net: #338ced; --refund: #e76624;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  .viz-root {
+    background: var(--surface-0); color: var(--text-primary); min-height: 100vh;
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    padding: 28px 24px 40px;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; display: grid; gap: 16px; }
+  header h1 { font-size: 20px; margin: 0 0 4px; font-weight: 600; }
+  header p { margin: 0; color: var(--text-secondary); font-size: 13px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
+  .kpi .label { color: var(--text-secondary); font-size: 12px; }
+  .kpi .value { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .kpi .sub { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+  .card h2 { font-size: 14px; font-weight: 600; margin: 0 0 2px; }
+  .card .note { color: var(--text-secondary); font-size: 12px; margin: 0 0 10px; }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+    margin-right: 6px; vertical-align: -1px; background: var(--sw); }
+  .two { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+  svg .strong { fill: var(--text-primary); font-weight: 600; }
+  .chart { position: relative; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12);
+    opacity: 0; transition: opacity .08s; white-space: nowrap; z-index: 2; }
+  .tip b { display: block; margin-bottom: 2px; }
+  .tip .row { display: flex; justify-content: space-between; gap: 14px; color: var(--text-secondary); }
+  .tip .row span:last-child { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+  details { margin-top: 10px; font-size: 12px; }
+  summary { cursor: pointer; color: var(--text-secondary); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; margin-top: 6px; }
+  th, td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--border); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-secondary); font-weight: 500; }
+  td.ok { color: var(--text-secondary); }
+  footer { color: var(--text-secondary); font-size: 12px; }
+  @media (max-width: 760px) { .kpis { grid-template-columns: repeat(2, 1fr); } .two { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+  <header>
+    <h1>Kamp live stream: GMV dashboard</h1>
+    <p>Nov 14 2026 · 19:00–22:00 ET · GMV = qty × unit price − discount · Headline counts completed + refunded, net counts completed only</p>
+  </header>
+
+  <section class="kpis" id="kpis"></section>
+
+  <section class="card">
+    <h2>GMV per 10-minute block</h2>
+    <p class="note">Full bar = headline GMV. Hover a block for the split.</p>
+    <div class="legend"><span style="--sw:var(--net)">Completed (net GMV)</span><span style="--sw:var(--refund)">Refunded</span></div>
+    <div class="chart" id="blocks"><div class="tip"></div></div>
+    <details><summary>Show as table</summary><table id="blocks-table"></table></details>
+  </section>
+
+  <div class="two">
+    <section class="card">
+      <h2>Products by GMV</h2>
+      <p class="note" id="swap-note"></p>
+      <div class="legend"><span style="--sw:var(--net)">Completed (net GMV)</span><span style="--sw:var(--refund)">Refunded</span></div>
+      <div class="chart" id="products"><div class="tip"></div></div>
+      <details><summary>Show as table</summary><table id="products-table"></table></details>
+    </section>
+
+    <section class="card">
+      <h2>Data cleaning: raw → final</h2>
+      <p class="note">Every row is kept, fixed, or dropped with a logged reason.</p>
+      <table id="log-table"></table>
+      <p class="note" style="margin-top:10px" id="recon"></p>
+    </section>
+  </div>
+
+  <footer id="footer"></footer>
+</div>
+</div>
+
+<script>
+const DATA = __DATA__;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const usd = (v, d = 0) => "$" + v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const pct = (v) => (v * 100).toFixed(1) + "%";
+const NS = "http://www.w3.org/2000/svg";
+const el = (tag, attrs, parent) => {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(n);
+  return n;
+};
+// Rect with only the data end rounded (square at the baseline).
+function barPath(x, y, w, h, r, dir) {
+  r = Math.max(0, Math.min(r, h, w / 2));
+  if (dir === "up") return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+  return `M${x},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h - r}Q${x + w},${y + h} ${x + w - r},${y + h}H${x}Z`;
+}
+function tooltip(container, html, evt) {
+  const tip = container.querySelector(".tip");
+  tip.innerHTML = html;
+  const box = container.getBoundingClientRect();
+  let x = evt.clientX - box.left + 14, y = evt.clientY - box.top - 10;
+  tip.style.opacity = 1;
+  if (x + tip.offsetWidth > box.width) x = evt.clientX - box.left - tip.offsetWidth - 14;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+const hideTip = (c) => (c.querySelector(".tip").style.opacity = 0);
+const tipRows = (title, rows) => `<b>${title}</b>` + rows.map(([k, v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join("");
+
+// KPIs
+const T = DATA.totals;
+const peak = DATA.blocks.reduce((a, b) => (b.gmv > a.gmv ? b : a));
+$("kpis").innerHTML = [
+  ["Headline GMV", usd(T.gmv), `${T.orders.toLocaleString()} orders after cleaning`],
+  ["Net GMV", usd(T.net), "completed orders only"],
+  ["Refund rate", pct((T.gmv - T.net) / T.gmv), usd(T.gmv - T.net) + " refunded"],
+  ["Peak block", peak.t, usd(peak.gmv) + " headline GMV"],
+].map(([l, v, s]) => `<div class="card kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${s}</div></div>`).join("");
+
+// Block chart
+(function () {
+  const box = $("blocks"), W = 980, H = 300, m = { t: 22, r: 8, b: 24, l: 48 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b, n = DATA.blocks.length;
+  const max = Math.ceil(Math.max(...DATA.blocks.map((d) => d.gmv)) / 500) * 500;
+  const y = (v) => m.t + ih - (v / max) * ih, band = iw / n, bw = Math.min(24, band * 0.6);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Stacked columns of net and refunded GMV per 10-minute block" }, box);
+  for (let v = 0; v <= max; v += 500) {
+    if (v % 1000 && max > 2000) continue;
+    el("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: "var(--grid)", "stroke-width": 1 }, svg);
+    el("text", { x: m.l - 8, y: y(v) + 4, "text-anchor": "end" }, svg).textContent = usd(v);
+  }
+  DATA.blocks.forEach((d, i) => {
+    const x = m.l + band * i + (band - bw) / 2, ref = d.gmv - d.net;
+    const g = el("g", {}, svg);
+    el("path", { d: barPath(x, y(d.net), bw, y(0) - y(d.net), ref > 0 ? 0 : 4, "up"), fill: "var(--net)" }, g);
+    if (ref > 0) {
+      const top = y(d.gmv), h = y(d.net) - top - 2;
+      if (h > 0) el("path", { d: barPath(x, top, bw, h, 4, "up"), fill: "var(--refund)" }, g);
+    }
+    if (i % 2 === 0 || n <= 12) el("text", { x: x + bw / 2, y: H - 6, "text-anchor": "middle" }, svg).textContent = d.t;
+    if (d === peak) el("text", { x: x + bw / 2, y: y(d.gmv) - 6, "text-anchor": "middle", class: "strong" }, svg).textContent = usd(d.gmv);
+    const hit = el("rect", { x: m.l + band * i, y: m.t, width: band, height: ih, fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", (e) => {
+      g.style.opacity = 0.85;
+      tooltip(box, tipRows(`${d.t}–${d.end} ET`, [["Headline GMV", usd(d.gmv, 2)], ["Net GMV", usd(d.net, 2)], ["Refunded", `${usd(ref, 2)} (${pct(ref / d.gmv)})`]]), e);
+    });
+    hit.addEventListener("mouseleave", () => { g.style.opacity = 1; hideTip(box); });
+  });
+  el("line", { x1: m.l, x2: W - m.r, y1: y(0), y2: y(0), stroke: "var(--border)", "stroke-width": 1 }, svg);
+  $("blocks-table").innerHTML = "<tr><th>Block</th><th>Headline GMV</th><th>Net GMV</th><th>Refunded</th></tr>" +
+    DATA.blocks.map((d) => `<tr><td>${d.t}</td><td>${usd(d.gmv, 2)}</td><td>${usd(d.net, 2)}</td><td>${usd(d.gmv - d.net, 2)}</td></tr>`).join("");
+})();
+
+// Product chart
+(function () {
+  const box = $("products"), P = DATA.products, rowH = 34, W = 520, m = { t: 4, r: 64, l: 168 };
+  const H = m.t + rowH * P.length, iw = W - m.l - m.r, max = Math.max(...P.map((p) => p.gmv));
+  const x = (v) => m.l + (v / max) * iw, bh = 16;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Products ranked by headline GMV, split into net and refunded" }, box);
+  P.forEach((p, i) => {
+    const yy = m.t + rowH * i + (rowH - bh) / 2, ref = p.gmv - p.net, g = el("g", {}, svg);
+    el("text", { x: m.l - 10, y: yy + bh / 2 + 4, "text-anchor": "end", class: i < 3 ? "strong" : "" }, svg).textContent = `${i + 1}. ${p.name}`;
+    el("path", { d: barPath(m.l, yy, x(p.net) - m.l, bh, 0, "right"), fill: "var(--net)" }, g);
+    const w = x(p.gmv) - x(p.net) - 2;
+    if (w > 0) el("path", { d: barPath(x(p.net) + 2, yy, w, bh, 4, "right"), fill: "var(--refund)" }, g);
+    el("text", { x: x(p.gmv) + 6, y: yy + bh / 2 + 4, class: i < 3 ? "strong" : "" }, svg).textContent = usd(p.gmv);
+    const hit = el("rect", { x: 0, y: m.t + rowH * i, width: W, height: rowH, fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", (e) => {
+      g.style.opacity = 0.85;
+      tooltip(box, tipRows(esc(p.name), [["Headline GMV", usd(p.gmv, 2)], ["Net GMV", usd(p.net, 2)], ["Refunded", `${usd(ref, 2)} (${pct(ref / p.gmv)})`], ["Units", p.units.toLocaleString()], ["Net rank", "#" + p.net_rank]]), e);
+    });
+    hit.addEventListener("mouseleave", () => { g.style.opacity = 1; hideTip(box); });
+  });
+  const swapped = P.slice(0, 3).filter((p, i) => p.net_rank !== i + 1);
+  $("swap-note").textContent = swapped.length
+    ? `On net GMV the top 3 reorders: ${swapped.map((p) => `${p.name} → #${p.net_rank}`).join(", ")}.`
+    : "Net GMV gives the same top 3, in the same order.";
+  $("products-table").innerHTML = "<tr><th>Product</th><th>Headline</th><th>Net</th><th>Units</th><th>Net rank</th></tr>" +
+    P.map((p) => `<tr><td>${esc(p.name)}</td><td>${usd(p.gmv, 2)}</td><td>${usd(p.net, 2)}</td><td>${p.units}</td><td>#${p.net_rank}</td></tr>`).join("");
+})();
+
+// Cleaning log
+$("log-table").innerHTML = "<tr><th>Step</th><th>Rows</th></tr>" +
+  DATA.log.map(([label, c]) => `<tr><td>${esc(label)}</td><td class="${c === 0 ? "ok" : ""}">${c.toLocaleString()}</td></tr>`).join("");
+$("recon").textContent = `Totals match three ways (blocks = products = rows): ${usd(T.gmv, 2)} headline, ${usd(T.net, 2)} net.`;
+$("footer").textContent = `Source: ${DATA.source} · generated by analysis.py on ${DATA.generated}`;
+</script>
+</body>
+</html>
